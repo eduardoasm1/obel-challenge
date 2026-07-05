@@ -1,0 +1,68 @@
+// GestClinic — multi-tenant schema.
+//
+// Isolation model: single shared PostgreSQL database. Every tenant-owned row
+// carries a `tenantId`. The application auto-scopes queries by the current
+// tenant (see src/prisma/prisma.service.ts). Postgres Row-Level Security can
+// be layered on top later as defense-in-depth (see prisma/rls.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// A clinic. This is the tenant. Resolved from the request subdomain via `slug`.
+model Tenant {
+  id        String   @id @default(cuid())
+  slug      String   @unique // used as the subdomain, e.g. "clinica-demo"
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+  patients Patient[]
+
+  @@map("tenants")
+}
+
+/// A staff user that belongs to a single clinic.
+model User {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email     String
+  name      String
+  role      Role     @default(STAFF)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+/// A patient that belongs to a single clinic.
+model Patient {
+  id        String    @id @default(cuid())
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  firstName String
+  lastName  String
+  email     String?
+  phone     String?
+  birthDate DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([tenantId])
+  @@map("patients")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
